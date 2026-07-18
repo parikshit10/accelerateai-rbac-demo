@@ -66,11 +66,26 @@ gateway:
       role: admin
       allowed_tools:
       - '*'
-    '<PHONE2_TELEGRAM_ID>':        # Phone 2 — sales, loses inbox + revenue
+    '<PHONE2_TELEGRAM_ID>':        # Phone 2 — sales, deny-by-default allowlist
       role: sales
-      blocked_tools:
-      - '*gmail_parikshit*'
-      - '*google_sheets_revenue*'
+      # IMPORTANT: use an ALLOWLIST, not a blocklist. Blocking only the two
+      # sensitive data toolsets leaves the agent's general-purpose tools
+      # (terminal, code_execution, file, ...) in place — and those can read the
+      # OAuth token paths out of config.yaml and hit Gmail directly, bypassing
+      # the restriction. Grant ONLY what the sales job needs; everything else
+      # (shell, code, filesystem, browser, delegation, skills, cron, and the two
+      # sensitive toolsets) is denied because it was never granted.
+      allowed_tools:
+      - gmail_sales
+      - google_sheets_sales
+      - clarify
+      - todo
+      - kanban
+      - memory
+      - vision
+      - image_gen
+      - tts
+      - web
     default:                       # anyone else — deny all (fail closed)
       role: none
       allowed_tools: []

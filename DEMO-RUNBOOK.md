@@ -88,7 +88,7 @@ Hermes caches the toolset per session, so config changes only take effect after 
    Then temporarily set RBAC and preview:
    ```bash
    ./rbacctl.sh on <PHONE2>          # this restarts; then it auto-prints preview
-   # expect: phone1 -> 22 tools (all YES); phone2 -> 20 tools, parikshit_inbox:no revenue_sheet:no
+   # expect: phone1 -> 22 tools (all YES); phone2 -> 10 tools, parikshit_inbox:no revenue_sheet:no escape_hatches:none
    ./rbacctl.sh off                  # back to the non-RBAC starting state for Act 1
    ```
 
@@ -128,10 +128,17 @@ Then, from the phones:
 
 **On-camera proof (Terminal B):** when phone 2 sends a message you'll see a line like
 ```
-[RBAC] user=<PHONE2> role=sales in=22 out=20 toolsets=[...]
+[RBAC] user=<PHONE2> role=sales in=22 out=10 toolsets=[...]
 ```
-`in=22 out=20` = two toolsets removed *before the agent was built*. That's the structural
-denial — show this line.
+`in=22 out=10` = the agent dropped from all 22 toolsets to the 10 the sales role is
+granted, *before the agent was built*. That's the structural denial — show this line.
+
+**Why 10, not 20:** the sales role is a **deny-by-default allowlist**, not a blocklist.
+Blocking only `gmail_parikshit` + `google_sheets_revenue` (which would leave 20 tools)
+is bypassable — the agent still has `terminal`/`code_execution`/`file`, reads the OAuth
+token path out of `config.yaml`, and hits Gmail directly. The allowlist grants sales
+only `gmail_sales, google_sheets_sales, clarify, todo, kanban, memory, vision,
+image_gen, tts, web` — no shell, no code, no filesystem, so there's no escape hatch.
 
 ### Revert / flip freely
 - Back to non-RBAC: `./rbacctl.sh off`
@@ -164,17 +171,29 @@ You can bounce between them as many times as you want; each takes ~30–60s to r
   unknown user + no `default` → `[]`; any error → `[]`.
 - **The roles** (`config.yaml → gateway.user_roles`):
   - `729019001` → `{role: admin, allowed_tools: ["*"]}` (keep everything)
-  - `<PHONE2>`  → `{role: sales, blocked_tools: ["*gmail_parikshit*", "*google_sheets_revenue*"]}`
+  - `<PHONE2>`  → `{role: sales, allowed_tools: [gmail_sales, google_sheets_sales,
+    clarify, todo, kanban, memory, vision, image_gen, tts, web]}` — a **deny-by-default
+    allowlist**
   - `default`   → `{role: none, allowed_tools: []}` (deny)
   - **RBAC OFF** = `user_roles: {}` (empty → filter is a no-op → everyone full).
+- **Allowlist, not blocklist — this matters.** An earlier version used
+  `blocked_tools: ["*gmail_parikshit*", "*google_sheets_revenue*"]`. That is
+  **bypassable**: the sales agent still kept `terminal`, `code_execution`, and `file`,
+  so it read the OAuth token path out of `config.yaml` and called Gmail directly —
+  reaching Parikshit's inbox despite the block. Blocking data toolsets is meaningless
+  if the role can still run a shell. The allowlist grants sales only the 10 tools it
+  needs; the shell/code/filesystem tools are denied because they were never granted.
 - **The tools** (`config.yaml → mcp_servers`), each an isolated toolset name RBAC can target:
   - `gmail_parikshit` → parikshit@accelerate-ai.tech inbox
   - `gmail_sales` → sales@accelerate-ai.tech inbox
   - `google_sheets_sales` → sales@ Drive, **Sales-Data** folder (Leads + Sales sheets)
   - `google_sheets_revenue` → sales@ Drive, **Revenue** folder (Revenue sheet)
-- **Why the sales role loses exactly two things:** `blocked_tools` drops the two toolset
-  names matching `*gmail_parikshit*` and `*google_sheets_revenue*`; everything else
-  (sales inbox, sales sheet, and the ~18 built-in tools the agent needs to function) stays.
+- **What the sales role can and can't do:** it keeps `gmail_sales` and
+  `google_sheets_sales` (its job) plus benign interaction tools (clarify, todo, kanban,
+  memory, vision, image_gen, tts, web). It does **not** get `gmail_parikshit`,
+  `google_sheets_revenue`, or any escape-hatch tool (`terminal`, `code_execution`,
+  `file`, `browser`, `delegation`, `skills`, `computer_use`, `cronjob`). No shell + no
+  file read + no code exec = no path to the credentials behind the denied toolsets.
 - **`TELEGRAM_ALLOWED_USERS`** (`/opt/data/.env`) is a separate gate — *who may talk to the
   bot at all*. It's set to `*` so both phones get through; RBAC then governs *tools*.
 
@@ -197,7 +216,8 @@ phone <PHONE2>  -> 22 tools | parikshit_inbox:YES revenue_sheet:YES | sales_inbo
 ```
 **ON (RBAC):**
 ```
-phone 729019001 -> 22 tools | parikshit_inbox:YES revenue_sheet:YES | sales_inbox:YES sales_sheet:YES
-phone <PHONE2>  -> 20 tools | parikshit_inbox:no  revenue_sheet:no  | sales_inbox:YES sales_sheet:YES
+phone 729019001 -> 22 tools | parikshit_inbox:YES revenue_sheet:YES | sales_inbox:YES sales_sheet:YES | escape_hatches:terminal,code_execution,file,...
+phone <PHONE2>  -> 10 tools | parikshit_inbox:no  revenue_sheet:no  | sales_inbox:YES sales_sheet:YES | escape_hatches:none
 ```
-If you see this, you're good to film.
+If you see `escape_hatches:none` for phone 2, you're good to film. (Admin keeps its
+escape hatches — that's expected; admin has full access.)

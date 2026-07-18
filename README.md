@@ -48,18 +48,38 @@ Two moving parts:
 2. **The policy** — [`config-snippet.yaml`](config-snippet.yaml). The
    `gateway.user_roles` block keyed to each Telegram user id:
    - admin → `allowed_tools: ['*']`
-   - sales → `blocked_tools: ['*gmail_parikshit*', '*google_sheets_revenue*']`
+   - sales → an **allowlist** of exactly the toolsets its job needs (sales inbox,
+     sales sheet, and a handful of benign interaction tools)
    - default → `allowed_tools: []` (deny)
    - **RBAC off** = `user_roles: {}` (empty → the filter is a no-op → everyone full).
+
+### Why an allowlist, not a blocklist (the important part)
+
+The naive first cut was `blocked_tools: ['*gmail_parikshit*', '*google_sheets_revenue*']`
+— block the two sensitive data toolsets. **That is bypassable.** The agent also holds
+general-purpose tools — `terminal`, `code_execution`, `file`, `browser` — and it will
+use them: read the OAuth token path out of `config.yaml` with `file`, then call the
+Gmail API directly from `code_execution`. The blocked toolset is irrelevant when the
+role can still run a shell.
+
+The fix is **deny-by-default**: grant the sales role *only* the toolsets it needs and
+deny everything else — including the shell, code execution, and filesystem — by never
+granting it. A blocklist asks "did I remember to ban every dangerous tool?"; an
+allowlist asks "does this role actually need this tool?" Only the second is safe.
+
+> **Lesson:** structural RBAC on named toolsets is necessary but not sufficient on its
+> own. If a role keeps any tool that can read files or execute code, it can reach the
+> credentials behind every other tool. Allowlist the roles that shouldn't have an
+> escape hatch.
 
 The proof line, emitted on every message:
 
 ```
-[RBAC] user=<id> role=sales in=22 out=20 toolsets=[...]
+[RBAC] user=<id> role=sales in=22 out=10 toolsets=[...]
 ```
 
-`in=22 out=20` = two toolsets removed *before the agent was built*. That is the
-structural denial.
+`in=22 out=10` = the agent went from all 22 toolsets down to the 10 the sales role is
+granted, *before the agent was built*. That is the structural denial.
 
 ## Files
 
