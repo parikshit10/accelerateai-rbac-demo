@@ -1,0 +1,76 @@
+# config-snippet.yaml — SANITIZED excerpt of the Hermes gateway config.
+#
+# This shows ONLY the two blocks that drive the RBAC demo:
+#   1. gateway.user_roles — who gets which tools (the access-control policy)
+#   2. mcp_servers         — the isolated toolsets RBAC targets by name
+#
+# All credentials, tokens, real file paths, and Drive folder IDs have been
+# replaced with <PLACEHOLDER> values. Do NOT commit a real config — it holds
+# OAuth tokens, a bot token, and API keys.
+
+# ---------------------------------------------------------------------------
+# 2. The tools: each MCP server is an isolated, individually-nameable toolset.
+#    RBAC targets these names. Secrets live in the referenced files, never inline.
+# ---------------------------------------------------------------------------
+mcp_servers:
+  google_sheets_sales:            # sales Drive — Leads + Sales sheets
+    command: uvx
+    args: [mcp-google-sheets@latest]
+    env:
+      TOKEN_PATH: <PATH_TO_SALES_TOKEN_JSON>
+      CREDENTIALS_PATH: <PATH_TO_GOOGLE_CLIENT_SECRET_JSON>
+      ENABLED_TOOLS: get_sheet_data,update_cells,list_spreadsheets,list_sheets,search_spreadsheets,find_in_spreadsheet
+      DRIVE_FOLDER_ID: <SALES_DATA_FOLDER_ID>
+    timeout: 120
+    connect_timeout: 120
+
+  gmail_parikshit:                # Parikshit's inbox (admin-only under RBAC)
+    command: <PYTHON>
+    args: [<PATH_TO>/gmail_mcp.py]
+    env:
+      HERMES_GOOGLE_TOKEN_PATH: <PATH_TO_PARIKSHIT_TOKEN_JSON>
+      HERMES_GOOGLE_CLIENT_SECRET_PATH: <PATH_TO_GOOGLE_CLIENT_SECRET_JSON>
+      GOOGLE_ACCOUNT_ALIAS: <PARIKSHIT_ACCOUNT_ALIAS>
+    timeout: 120
+    connect_timeout: 60
+
+  gmail_sales:                    # sales inbox (sales role keeps this)
+    command: <PYTHON>
+    args: [<PATH_TO>/gmail_mcp.py]
+    env:
+      HERMES_GOOGLE_TOKEN_PATH: <PATH_TO_SALES_TOKEN_JSON>
+      HERMES_GOOGLE_CLIENT_SECRET_PATH: <PATH_TO_GOOGLE_CLIENT_SECRET_JSON>
+      GOOGLE_ACCOUNT_ALIAS: <SALES_ACCOUNT_ALIAS>
+    timeout: 120
+    connect_timeout: 60
+
+  google_sheets_revenue:          # revenue Drive (admin-only under RBAC)
+    command: uvx
+    args: [mcp-google-sheets@latest]
+    env:
+      TOKEN_PATH: <PATH_TO_SALES_TOKEN_JSON>
+      CREDENTIALS_PATH: <PATH_TO_GOOGLE_CLIENT_SECRET_JSON>
+      ENABLED_TOOLS: get_sheet_data,update_cells,list_spreadsheets,list_sheets,search_spreadsheets,find_in_spreadsheet
+      DRIVE_FOLDER_ID: <REVENUE_FOLDER_ID>
+    timeout: 120
+    connect_timeout: 120
+
+# ---------------------------------------------------------------------------
+# 1. The policy: per-user roles keyed to the Telegram user_id.
+#    The gateway filters each user's toolset BEFORE the agent is built.
+#    RBAC OFF = user_roles: {}  (empty -> filter is a no-op -> everyone full).
+# ---------------------------------------------------------------------------
+gateway:
+  user_roles:
+    '729019001':                  # Phone 1 — admin, keeps everything
+      role: admin
+      allowed_tools:
+      - '*'
+    '<PHONE2_TELEGRAM_ID>':        # Phone 2 — sales, loses inbox + revenue
+      role: sales
+      blocked_tools:
+      - '*gmail_parikshit*'
+      - '*google_sheets_revenue*'
+    default:                       # anyone else — deny all (fail closed)
+      role: none
+      allowed_tools: []
